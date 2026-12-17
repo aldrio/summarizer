@@ -42,6 +42,9 @@ export function summarizeOptions(url: string) {
   const algorithm = localAlgorithm ? JSON.parse(localAlgorithm) : "llm";
   return queryOptions({
     queryKey: ["summarization", url, algorithm],
+    // Summaries can cost money, so never repeat one unless the user asks
+    retry: false,
+    staleTime: Infinity,
     queryFn: async () => {
       const sample = findSample(url);
       if (sample) {
