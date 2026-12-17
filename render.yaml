@@ -9,8 +9,9 @@ services:
       - summarizer.aldr.io
     routes:
       - type: rewrite
-        source: /*
-        destination: /
+        # Other unknown paths get dist/404.html with a 404 status
+        source: /s/*
+        destination: /index.html
     envVars:
       - key: VITE_API_URL
         value: https://summarizer-api-x8gv.onrender.com
@@ -21,14 +22,14 @@ services:
     rootDir: ./api
     region: ohio
     buildCommand: poetry install && python ./build.py
-    startCommand: gunicorn --bind 0.0.0.0:8000 wsgi
+    startCommand: gunicorn --bind 0.0.0.0:8000 --workers 1 --threads 4 --timeout 120 wsgi
     healthCheckPath: /healthz
     envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
       - key: PRODUCTION
         value: "True"
       - key: WEBAPP_URL
         value: https://summarizer.aldr.io
-      - key: OPENAI_API_KEY
-        sync: false
       - key: CORS_ORIGIN
         value: https://summarizer.aldr.io

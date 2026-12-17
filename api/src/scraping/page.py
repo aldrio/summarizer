@@ -1,34 +1,57 @@
 from functools import lru_cache
+import os
+import re
+from urllib.parse import urljoin, urlsplit
+
 from bs4 import BeautifulSoup
-import favicon
-import requests
+
+from .safe_fetch import FetchError, safe_get
+
+WEBAPP_URL = os.environ.get("WEBAPP_URL")
+
+# Say honestly who we are, with an address site owners can look up
+USER_AGENT = "SummarizerBot/1.0" + (f" (+{WEBAPP_URL})" if WEBAPP_URL else "")
 
 
-@lru_cache(maxsize=128)
+class NotAnArticleError(FetchError):
+    """The address leads to something other than a web page"""
+
+
+@lru_cache(maxsize=16)
 def fetch_page(url):
     """
-    Fetches a beautiful soup page from a url
+    Fetches a web page.
+    Returns its HTML, its character set if known, and its final address.
     """
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/50.0.2661.102 Safari/537.36"
-    }
-    # Download page
-    res = requests.get(url, timeout=5, stream=True, headers=headers)
+    body, content_type, final_url = safe_get(
+        url,
+        {
+            "User-Agent": USER_AGENT,
+            "Accept": "text/html,application/xhtml+xml",
+            "Accept-Language": "en",
+            "Accept-Encoding": "gzip, deflate",
+        },
+    )
+    if not content_type.lower().startswith(("text/html", "application/xhtml+xml")):
+        raise NotAnArticleError("bad content-type")
 
-    if res.status_code != 200:
-        raise Exception(f"bad response from website {res.status_code}")
-    if not res.headers["content-type"].startswith("text/html"):
-        raise Exception("bad content-type")
+    charset = re.search(r"charset=[\"']?([\w-]+)", content_type, re.IGNORECASE)
+    return body, charset.group(1) if charset else None, final_url
 
-    maxsize = 5000000  # 5mb
-    content = ""
-    for chunk in res.iter_content(chunk_size=2048, decode_unicode=True):
-        content += chunk
-        if len(content) > maxsize:
-            res.close()
-            raise Exception("response from website too large")
 
-    return BeautifulSoup(content, "html.parser")
+def parse_page(body, charset):
+    return BeautifulSoup(body, "html.parser", from_encoding=charset)
+
+
+def web_url(url, base):
+    """Make a link absolute. Returns None unless it is an http(s) address."""
+    if not url:
+        return None
+    try:
+        absolute = urljoin(base, url.strip())
+        return absolute if urlsplit(absolute).scheme in ("http", "https") else None
+    except ValueError:
+        return None
 
 
 def get_page_title(page):
@@ -56,7 +79,7 @@ def get_page_title(page):
 
 def get_image(page):
     """
-    Gets an image from the BeautifulSoup page
+    Gets the preview image from the BeautifulSoup page
     """
     og_image = page.find(name="meta", property="og:image")
     if og_image is not None:
@@ -66,22 +89,20 @@ def get_image(page):
     if tw_image is not None:
         return tw_image.get("content")
 
-    image = page.find(name="img")
-    if image is not None:
-        return image.get("src")
-
     return None
 
 
-@lru_cache(maxsize=128)
-def get_icon(url):
-    icons = favicon.get(url)
-    if icons:
-        # sort by icons with 'favicon' in the url
-        def sort(icon):
-            return "favicon" in icon.url
+def get_icon(page, url):
+    """
+    Gets the address of the site's icon from the BeautifulSoup page
+    """
+    for link in page.find_all("link", rel="icon"):
+        icon = web_url(link.get("href"), url)
+        if icon:
+            return icon
 
-        icons = sorted(icons, key=sort, reverse=True)
-        return icons[0].url
+    return default_icon(url)
 
-    return None
+
+def default_icon(url):
+    return urljoin(url, "/favicon.ico")

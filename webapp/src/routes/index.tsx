@@ -1,14 +1,18 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { TbArrowRight, TbChevronRight } from "react-icons/tb";
 
+import {
+  ALGORITHM_STORAGE_KEY,
+  ALGORITHMS,
+  DEFAULT_ALGORITHM,
+  knownAlgorithm,
+} from "../algorithms";
 import { Logo } from "../components/logo/logo";
 import { Select } from "../components/select/select";
 import { useLocalStorage } from "../utils/use-localstorage";
-
-import procrastinator from "./examples/procrastinator.jpg";
-import interpreters from "./examples/interpreters.jpg";
-import archeology from "./examples/archeology.jpg";
+import { waitForApi } from "../queries/common";
+import { samples } from "../samples";
 
 export const Route = createFileRoute("/")({
   component: Index,
@@ -17,7 +21,15 @@ export const Route = createFileRoute("/")({
 function Index() {
   const navigate = useNavigate();
   const [url, setUrl] = useState("");
-  const [algorithm, setAlgorithm] = useLocalStorage("algorithm", "llm");
+  const [algorithm, setAlgorithm] = useLocalStorage(
+    ALGORITHM_STORAGE_KEY,
+    DEFAULT_ALGORITHM
+  );
+
+  // Start waking the API now, so it's more likely to be ready when needed
+  useEffect(() => {
+    waitForApi().catch(() => {});
+  }, []);
 
   return (
     <div className="w-full min-h-screen flex flex-col">
@@ -61,6 +73,10 @@ function Index() {
             <TbArrowRight />
           </button>
         </form>
+        <p className="px-4 -mt-4 text-sm text-slate-500 text-center max-w-xl">
+          Some sites, often including YouTube, refuse requests from servers like
+          ours, so their links may not work. The samples below always do.
+        </p>
 
         <div>
           <p className="text-slate-600">
@@ -82,24 +98,15 @@ function Index() {
             <div className="border-b border-slate-300 grow"></div>
           </div>
           <div className="flex flex-col lg:flex-row gap-8 w-full">
-            <ExampleThumbnail
-              title="Inside the Mind of a Master Procrastinator | Tim Urban | TED"
-              image={procrastinator}
-              favicon="https://www.youtube.com/favicon.ico"
-              url="https://www.youtube.com/watch?v=arj7oStGLkU"
-            />
-            <ExampleThumbnail
-              title="How the UN Translates Everything in Real-Time"
-              image={interpreters}
-              favicon="https://www.youtube.com/favicon.ico"
-              url="https://www.youtube.com/watch?v=0lbFEMqO_gg"
-            />
-            <ExampleThumbnail
-              title="4,000-year-old Greek hilltop site mystifies archaeologists"
-              image={archeology}
-              favicon="https://apnews.com/favicon.ico"
-              url="https://apnews.com/article/greece-crete-archaeology-airport-minoan-e1bca3960994b42ef2ec30676a2ae188"
-            />
+            {samples.map(({ thumbnail, summary }) => (
+              <ExampleThumbnail
+                key={summary.url}
+                title={summary.title}
+                image={thumbnail}
+                favicon={summary.icon}
+                url={summary.url}
+              />
+            ))}
           </div>
         </div>
       </div>
@@ -107,12 +114,8 @@ function Index() {
       <Select
         className="self-end m-4"
         onChange={setAlgorithm}
-        value={algorithm}
-        items={[
-          { key: "llm", label: "LLM" },
-          { key: "tf_idf", label: "TF-IDF" },
-          { key: "lsa", label: "LSA" },
-        ]}
+        value={knownAlgorithm(algorithm)}
+        items={ALGORITHMS}
       />
     </div>
   );

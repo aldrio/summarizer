@@ -1,20 +1,69 @@
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 from functools import lru_cache
 from difflib import SequenceMatcher
+import logging
 import re
 from nltk.tokenize import PunktSentenceTokenizer
 
 from .errors import PublicError
 from .summarizers.summarizer import Summarizer
-from .scraping.video import scrape_video
+from .limits import MAX_CONCURRENT_SUMMARIES, truncate_paragraphs
+from .scraping.page import default_icon
+from .scraping.video import NoSubtitlesError, is_youtube_url, scrape_video
 from .scraping.simplesrt import SimpleSrt, dedupe_yt_srt
+
+SCRAPE_TIMEOUT_SECONDS = 60
+
+# What yt-dlp's errors say when a site is turning our server away
+BLOCKED_SIGNS = ("not a bot", "http error 403", "http error 429")
+
+# yt-dlp has no overall time limit, so it runs in a thread we can stop waiting for
+scrape_pool = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_SUMMARIES)
+
+
+def describe_video_error(error: Exception, url: str) -> PublicError:
+    """Explain to the user why a video could not be read"""
+    if isinstance(error, NoSubtitlesError):
+        return PublicError(
+            "This video has no English subtitles to summarize.", error, status=422
+        )
+
+    message = str(error).lower()
+    if "private video" in message or "video unavailable" in message:
+        return PublicError("This video is private or unavailable.", error, status=422)
+
+    logging.warning("Video download failed: %r", error)
+    blocked = any(sign in message for sign in BLOCKED_SIGNS)
+    if blocked and is_youtube_url(url):
+        return PublicError(
+            "YouTube has since blocked access from this site, so summarizing "
+            "YouTube videos no longer works.",
+            error,
+            status=502,
+            code="youtube_blocked",
+        )
+
+    if isinstance(error, FutureTimeoutError):
+        return PublicError(
+            "The video site took too long to respond. It may be blocking our server.",
+            error,
+            status=504,
+        )
+    return PublicError(
+        "Couldn't read this video. Video sites often block servers like ours.",
+        error,
+        status=502,
+    )
 
 
 @lru_cache(maxsize=128)
 def summarize_video(url, summarizer: Summarizer):
     try:
-        title, url, raw_subs = scrape_video(url)
+        title, url, raw_subs = scrape_pool.submit(scrape_video, url).result(
+            timeout=SCRAPE_TIMEOUT_SECONDS
+        )
     except Exception as e:
-        raise PublicError("Failed to download the video", e)
+        raise describe_video_error(e, url) from e
 
     srt = SimpleSrt(raw_subs)
     subs = list(dedupe_yt_srt(srt.subs))
@@ -35,6 +84,11 @@ def summarize_video(url, summarizer: Summarizer):
 
     subs = [sub for sub in subs if sub.text != ""]
 
+    if not subs:
+        raise PublicError(
+            "This video has no English subtitles to summarize.", status=422
+        )
+
     # Determine if the subtitles are well formatted
     well_formatted = is_well_formatted(subs)
 
@@ -43,17 +97,17 @@ def summarize_video(url, summarizer: Summarizer):
     if well_formatted:
         indexed_sentences = split_sentences([sub.text for sub in subs])
     else:
-        if summarizer.supports_malformed():
-            # the summarizer supports malformed inputs, so we'll just pass the raw text
-            indexed_sentences = [(sub.text, (i, i)) for i, sub in enumerate(subs)]
-        else:
-            # non well formatted subtitles need punctuation to separate sentences
-            # we have to guess where to put the punctuation
-            # just a random idea, let's combine them in groups of 3
-            # and add a period at the end of each group
-            for i in range(0, len(subs), 3):
-                group = " ".join(s.text for s in subs[i : i + 3])
-                indexed_sentences.append((group, (i, i + 3)))
+        # non well formatted subtitles need punctuation to separate sentences
+        # we have to guess where to put the punctuation
+        # just a random idea, let's combine them in groups of 3
+        # and add a period at the end of each group
+        for i in range(0, len(subs), 3):
+            group = " ".join(s.text for s in subs[i : i + 3])
+            indexed_sentences.append((group, (i, min(i + 3, len(subs)) - 1)))
+
+    # Keep the length within our limit
+    kept, truncated = truncate_paragraphs([[text for text, _ in indexed_sentences]])
+    indexed_sentences = indexed_sentences[: sum(len(p) for p in kept)]
 
     # Summarize
     summarized_sentences = summarizer.summarize_video(
@@ -110,9 +164,16 @@ def summarize_video(url, summarizer: Summarizer):
     full_content_len = sum(len(sentence) for sentence, _ in indexed_sentences)
     summarized_content_len = sum(len(sentence) for sentence in summarized_sentences)
 
+    if summarized_content_len == 0:
+        raise PublicError(
+            "There isn't enough speech in that video to summarize.", status=422
+        )
+
     return {
         "title": title,
         "url": url,
+        "icon": default_icon(url),
+        "truncated": truncated,
         "summary": sum_subs,
         "goodSubtitles": well_formatted,
         "reductionRatio": full_content_len / summarized_content_len - 1,

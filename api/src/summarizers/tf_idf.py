@@ -89,8 +89,11 @@ class TfIdfSummarizer(Summarizer):
             self.score_doc(doc, tf_matrix, idf_matrix)
             for (doc, tf_matrix) in zip(docs, tf_matrices)
         ]
+        if not scores:
+            return []
         sorted_scores = sorted(scores, reverse=True)
-        threshold = sorted_scores[max(2, min(5, math.floor(len(scores) / 4)))]
+        threshold_index = max(2, min(5, math.floor(len(scores) / 4)))
+        threshold = sorted_scores[min(threshold_index, len(scores) - 1)]
 
         summarized_paragraphs = []
         p_stop = 0

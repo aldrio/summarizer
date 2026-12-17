@@ -35,8 +35,3 @@ class Summarizer(object):
         """Return the name of the algorithm"""
 
         raise NotImplementedError()
-
-    def supports_malformed(self):
-        """Return whether the summarizer supports malformed content"""
-
-        return False
