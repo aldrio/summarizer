@@ -1,4 +1,3 @@
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -24,22 +23,6 @@ def serve(monkeypatch, body=PAGE):
     return fetch
 
 
-def fake_llm(monkeypatch, text):
-    create = Mock(
-        return_value=SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content=text))]
-        )
-    )
-    monkeypatch.setattr(
-        server.SUMMARIZERS["llm"],
-        "client",
-        SimpleNamespace(
-            chat=SimpleNamespace(completions=SimpleNamespace(create=create))
-        ),
-    )
-    return create
-
-
 def summarize(client, url="example.com/story", algorithm="lsa"):
     return client.get("/summarize", query_string={"url": url, "algorithm": algorithm})
 
@@ -58,30 +41,20 @@ def test_article(client, monkeypatch, algorithm):
     assert data["truncated"] is False
 
 
-def test_llm_article_is_cached(client, monkeypatch):
+def test_retired_llm_option_uses_lsa(client, monkeypatch):
     serve(monkeypatch)
-    create = fake_llm(monkeypatch, "It cost $3.5 million.\n\nCats won.")
-    for _ in range(2):
-        data = summarize(client, algorithm="llm").json
-        assert data["summary"] == [["It cost $3.5 million."], ["Cats won."]]
-    assert create.call_count == 1
+    response = summarize(client, algorithm="llm")
+    assert response.status_code == 200
+    assert response.json["algorithm"] == "LSA"
 
 
-def test_llm_input_is_capped(client, monkeypatch):
+def test_long_text_is_cut(client, monkeypatch):
     serve(monkeypatch, b"<p>" + b"A short sentence here. " * 10_000 + b"</p>")
-    create = fake_llm(monkeypatch, "Short.")
-    assert summarize(client, algorithm="llm").json["truncated"] is True
-    content = create.call_args.kwargs["messages"][1]["content"]
-    assert len(content) < limits.MAX_TEXT_LENGTH * 1.1
-
-
-def test_llm_daily_limit(client, monkeypatch):
-    serve(monkeypatch)
-    create = fake_llm(monkeypatch, "Short.")
-    monkeypatch.setattr(limits, "llm_per_day", limits.RateLimiter(1, 60))
-    assert summarize(client, "example.com/1", "llm").status_code == 200
-    assert summarize(client, "example.com/2", "llm").status_code == 429
-    assert create.call_count == 1
+    summarizer = Mock(wraps=server.SUMMARIZERS["tf_idf"])
+    monkeypatch.setitem(server.SUMMARIZERS, "tf_idf", summarizer)
+    assert summarize(client, algorithm="tf_idf").json["truncated"] is True
+    paragraphs = summarizer.summarize_article.call_args.args[0]
+    assert sum(len(s) for p in paragraphs for s in p) <= limits.MAX_TEXT_LENGTH
 
 
 def test_rate_limit(client, monkeypatch):
@@ -126,10 +99,16 @@ def test_page_without_text(client, monkeypatch):
             "YouTube has since blocked",
             "youtube_blocked",
         ),
-        ("youtube", TimeoutError(), "YouTube has since blocked", "youtube_blocked"),
+        ("youtube", TimeoutError(), "took too long", None),
+        ("youtube", Exception("glitch"), "Couldn't read this video", None),
         ("youtube", NoSubtitlesError(), "no English subtitles", None),
         ("youtube", Exception("Video unavailable"), "private or unavailable", None),
-        ("dailymotion", Exception("403"), "Couldn't read this video", None),
+        (
+            "dailymotion",
+            Exception("HTTP Error 403: Forbidden"),
+            "Couldn't read this video",
+            None,
+        ),
     ],
 )
 def test_video_errors(client, monkeypatch, site, error, words, code):

@@ -59,6 +59,9 @@ def summarize():
     url = "https://" + url.removeprefix("http://").removeprefix("https://")
     algorithm_key = request.args.get("algorithm", "lsa").lower()
 
+    if algorithm_key == "llm":
+        # No longer offered, but old copies of the webapp may still ask for it
+        algorithm_key = "lsa"
     if algorithm_key not in SUMMARIZERS:
         raise PublicError("Invalid summarization algorithm", status=400)
     summarizer = SUMMARIZERS[algorithm_key]

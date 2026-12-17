@@ -1,9 +1,8 @@
 """
-Limits that keep a public, money-spending endpoint under control.
+Limits that keep a public endpoint on a small server under control.
 
 Counters live in memory. That is enough because the API runs as one process
-(see startCommand in render.yaml), but they reset whenever it restarts. The
-spending limit set in the OpenAI account is the real backstop.
+(see startCommand in render.yaml), but they reset whenever it restarts.
 """
 
 import os
@@ -15,7 +14,7 @@ from .errors import PublicError
 
 MAX_URL_LENGTH = 2048
 
-# Longest text we summarize. About 15k tokens, or an hour of speech.
+# Longest text we summarize. About an hour of speech.
 # More than this takes the small Render instance too long.
 MAX_TEXT_LENGTH = 60_000
 
@@ -52,7 +51,6 @@ class RateLimiter:
 
 client_per_minute = RateLimiter(10, 60)
 client_per_day = RateLimiter(100, 24 * 60 * 60)
-llm_per_day = RateLimiter(int(os.environ.get("LLM_DAILY_LIMIT", "200")), 24 * 60 * 60)
 summary_slots = threading.BoundedSemaphore(MAX_CONCURRENT_SUMMARIES)
 
 
@@ -80,16 +78,6 @@ def check_client_limits(request):
     if not client_per_day.allow(address):
         raise PublicError(
             "You've reached today's limit. Please come back tomorrow.", status=429
-        )
-
-
-def check_llm_budget():
-    """Call right before spending money, so cached summaries stay free"""
-    if not llm_per_day.allow("llm"):
-        raise PublicError(
-            "The site has reached its daily limit for LLM summaries. "
-            "Choose LSA or TF-IDF on the home page, or try again tomorrow.",
-            status=429,
         )
 
 

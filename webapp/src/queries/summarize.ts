@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { savedAlgorithm } from "../algorithms";
 import { findSample } from "../samples";
 
 import { apiFetch, waitForApi } from "./common";
@@ -38,11 +39,10 @@ export interface ArticleSummarization extends SummarizationCommon {
 export type SummarizeResponse = VideoSummarization | ArticleSummarization;
 
 export function summarizeOptions(url: string) {
-  const localAlgorithm = localStorage.getItem("algorithm");
-  const algorithm = localAlgorithm ? JSON.parse(localAlgorithm) : "llm";
+  const algorithm = savedAlgorithm();
   return queryOptions({
     queryKey: ["summarization", url, algorithm],
-    // Summaries can cost money, so never repeat one unless the user asks
+    // The server is small and limits visitors, so repeat only when asked
     retry: false,
     staleTime: Infinity,
     queryFn: async () => {

@@ -2,6 +2,12 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { TbArrowRight, TbChevronRight } from "react-icons/tb";
 
+import {
+  ALGORITHM_STORAGE_KEY,
+  ALGORITHMS,
+  DEFAULT_ALGORITHM,
+  knownAlgorithm,
+} from "../algorithms";
 import { Logo } from "../components/logo/logo";
 import { Select } from "../components/select/select";
 import { useLocalStorage } from "../utils/use-localstorage";
@@ -15,7 +21,10 @@ export const Route = createFileRoute("/")({
 function Index() {
   const navigate = useNavigate();
   const [url, setUrl] = useState("");
-  const [algorithm, setAlgorithm] = useLocalStorage("algorithm", "llm");
+  const [algorithm, setAlgorithm] = useLocalStorage(
+    ALGORITHM_STORAGE_KEY,
+    DEFAULT_ALGORITHM
+  );
 
   // Start waking the API now, so it's more likely to be ready when needed
   useEffect(() => {
@@ -105,12 +114,8 @@ function Index() {
       <Select
         className="self-end m-4"
         onChange={setAlgorithm}
-        value={algorithm}
-        items={[
-          { key: "llm", label: "LLM" },
-          { key: "tf_idf", label: "TF-IDF" },
-          { key: "lsa", label: "LSA" },
-        ]}
+        value={knownAlgorithm(algorithm)}
+        items={ALGORITHMS}
       />
     </div>
   );

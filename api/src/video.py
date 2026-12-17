@@ -14,6 +14,9 @@ from .scraping.simplesrt import SimpleSrt, dedupe_yt_srt
 
 SCRAPE_TIMEOUT_SECONDS = 60
 
+# What yt-dlp's errors say when a site is turning our server away
+BLOCKED_SIGNS = ("not a bot", "http error 403", "http error 429")
+
 # yt-dlp has no overall time limit, so it runs in a thread we can stop waiting for
 scrape_pool = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_SUMMARIES)
 
@@ -29,10 +32,9 @@ def describe_video_error(error: Exception, url: str) -> PublicError:
     if "private video" in message or "video unavailable" in message:
         return PublicError("This video is private or unavailable.", error, status=422)
 
-    # YouTube doesn't always say that it's blocking us. Sometimes it only stalls
-    # or sends something unreadable, so every other failure counts as a block.
-    if is_youtube_url(url):
-        logging.warning("YouTube download failed: %r", error)
+    logging.warning("Video download failed: %r", error)
+    blocked = any(sign in message for sign in BLOCKED_SIGNS)
+    if blocked and is_youtube_url(url):
         return PublicError(
             "YouTube has since blocked access from this site, so summarizing "
             "YouTube videos no longer works.",
@@ -43,7 +45,9 @@ def describe_video_error(error: Exception, url: str) -> PublicError:
 
     if isinstance(error, FutureTimeoutError):
         return PublicError(
-            "The video site took too long to respond.", error, status=504
+            "The video site took too long to respond. It may be blocking our server.",
+            error,
+            status=504,
         )
     return PublicError(
         "Couldn't read this video. Video sites often block servers like ours.",
@@ -93,17 +97,13 @@ def summarize_video(url, summarizer: Summarizer):
     if well_formatted:
         indexed_sentences = split_sentences([sub.text for sub in subs])
     else:
-        if summarizer.supports_malformed():
-            # the summarizer supports malformed inputs, so we'll just pass the raw text
-            indexed_sentences = [(sub.text, (i, i)) for i, sub in enumerate(subs)]
-        else:
-            # non well formatted subtitles need punctuation to separate sentences
-            # we have to guess where to put the punctuation
-            # just a random idea, let's combine them in groups of 3
-            # and add a period at the end of each group
-            for i in range(0, len(subs), 3):
-                group = " ".join(s.text for s in subs[i : i + 3])
-                indexed_sentences.append((group, (i, min(i + 3, len(subs)) - 1)))
+        # non well formatted subtitles need punctuation to separate sentences
+        # we have to guess where to put the punctuation
+        # just a random idea, let's combine them in groups of 3
+        # and add a period at the end of each group
+        for i in range(0, len(subs), 3):
+            group = " ".join(s.text for s in subs[i : i + 3])
+            indexed_sentences.append((group, (i, min(i + 3, len(subs)) - 1)))
 
     # Keep the length within our limit
     kept, truncated = truncate_paragraphs([[text for text, _ in indexed_sentences]])

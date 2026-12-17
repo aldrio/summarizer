@@ -31,7 +31,5 @@ services:
         value: "True"
       - key: WEBAPP_URL
         value: https://summarizer.aldr.io
-      - key: OPENAI_API_KEY
-        sync: false
       - key: CORS_ORIGIN
         value: https://summarizer.aldr.io

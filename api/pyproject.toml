@@ -5,7 +5,7 @@ description = ""
 authors = ["Brandon Aldrich <brandon@aldr.io>"]
 
 [tool.poetry.dependencies]
-python = ">=3.11,<3.13"
+python = ">=3.11,<3.12"
 nltk = "^3.8"
 gunicorn = "^20.1.0"
 Flask = "^2.2.2"
@@ -15,7 +15,6 @@ certifi = "*"
 beautifulsoup4 = "^4.11.1"
 sumy = "^0.11.0"
 numpy = "^1.24.1"
-openai = "^1.35.13"
 yt-dlp = ">=2026.12.12"
 python-dotenv = "^1.0.1"
 sentry-sdk = {extras = ["flask"], version = "^2.9.0"}
