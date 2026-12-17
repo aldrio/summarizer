@@ -18,6 +18,8 @@ SCRAPE_TIMEOUT_SECONDS = 60
 BLOCKED_SIGNS = (
     "not a bot",
     "isn't available, try again later",
+    "rate-limited",
+    "captcha",
     "http error 403",
     "http error 429",
 )
