@@ -1,48 +1,102 @@
 from functools import lru_cache
-from yt_dlp import YoutubeDL
-import uuid
-import tempfile
-import json
 import os
+import re
+import tempfile
+from urllib.parse import urlsplit
+
+from yt_dlp import YoutubeDL
+
+# The only hosts yt-dlp is used for. Everything else goes through safe_fetch.
+VIDEO_HOSTS = {
+    "youtube.com",
+    "m.youtube.com",
+    "youtu.be",
+    "vimeo.com",
+    "dailymotion.com",
+    "twitch.tv",
+}
+
+# Extractors yt-dlp may use. Leaving out "generic" matters, because it would
+# download from any address a page points to.
+EXTRACTORS = ["youtube.*", "vimeo.*", "dailymotion.*", "twitch.*"]
+
+MAX_SUBTITLES_BYTES = 3_000_000
+
+
+class NoSubtitlesError(Exception):
+    """The video has no English subtitles"""
+
+
+def is_video_url(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").removeprefix("www.")
+    except ValueError:
+        return False
+    return host in VIDEO_HOSTS and len(parts.path) > 1
 
 
 @lru_cache(maxsize=128)
 def scrape_video(url) -> tuple[str, str, str]:
     """
     Fetches video subtitles and title from a given URL.
+    Returns the title, the video's address, and the subtitles as SRT.
     """
 
-    path = f"{tempfile.gettempdir()}/{uuid.uuid4()}"
-    subs_path = f"{path}.en.srt"
-    info_path = f"{path}.info.json"
+    with tempfile.TemporaryDirectory() as directory:
+        options = {
+            "skip_download": True,
+            "writesubtitles": True,
+            "writeautomaticsub": True,
+            "subtitleslangs": ["en"],
+            "subtitlesformat": "srt/vtt",
+            # We only want subtitles, so missing video files don't matter
+            "ignore_no_formats_error": True,
+            "outtmpl": os.path.join(directory, "video"),
+            "allowed_extractors": EXTRACTORS,
+            "noplaylist": True,
+            "playlist_items": "1",
+            "cachedir": False,
+            "quiet": True,
+            "noprogress": True,
+            # Fail quickly instead of retrying a site that says no
+            "socket_timeout": 10,
+            "retries": 1,
+            "extractor_retries": 0,
+        }
 
-    # Download subs and video info
-    ydl_opts = {
-        "skip_download": True,
-        "writesubtitles": True,
-        "writeautomaticsub": True,
-        "writeinfojson": True,
-        "postprocessors": [
-            {"format": "srt", "key": "FFmpegSubtitlesConvertor", "when": "before_dl"}
-        ],
-        "outtmpl": path,
-    }
+        with YoutubeDL(options) as ydl:
+            info = ydl.extract_info(url, download=True)
 
-    with YoutubeDL(ydl_opts) as ydl:
-        ydl.download([url])
+        for extension in ("srt", "vtt"):
+            path = os.path.join(directory, f"video.en.{extension}")
+            if os.path.exists(path):
+                if os.path.getsize(path) > MAX_SUBTITLES_BYTES:
+                    raise Exception("subtitles too large")
+                with open(path, "r", encoding="utf8") as file:
+                    raw_subs = file.read()
+                break
+        else:
+            raise NoSubtitlesError("no English subtitles")
 
-    # Parse subtitles
-    with open(subs_path, "r", encoding="utf8") as file:
-        raw_subs = file.read()
+    if extension == "vtt":
+        raw_subs = vtt_to_srt(raw_subs)
 
-    # Get video info
-    with open(info_path, "r") as f:
-        video = json.load(f)
-        title = video["title"]
-        url = video["webpage_url"]
+    return info.get("title") or url, info.get("webpage_url") or url, raw_subs
 
-    # Delete youtube-dl files
-    os.remove(info_path)
-    os.remove(subs_path)
 
-    return title, url, raw_subs
+def vtt_to_srt(vtt: str) -> str:
+    """
+    Converts WebVTT subtitles to the SRT format SimpleSrt reads
+    """
+
+    def fix_timing(match):
+        times = []
+        for hours, rest, milliseconds in (match.groups()[:3], match.groups()[3:]):
+            times.append(f"{hours or '00:'}{rest},{milliseconds}")
+        return " --> ".join(times)
+
+    time = r"(\d+:)?(\d{2}:\d{2})\.(\d{3})"
+    srt = re.sub(rf"^{time}[ \t]+-->[ \t]+{time}.*$", fix_timing, vtt, flags=re.M)
+    # Remove styling tags such as <c> and <00:00:01.000>
+    return re.sub(r"<[^>\n]+>", "", srt)

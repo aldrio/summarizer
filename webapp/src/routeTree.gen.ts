@@ -14,6 +14,7 @@ import { createFileRoute } from '@tanstack/react-router'
 
 import { Route as rootRoute } from './routes/__root'
 import { Route as IndexImport } from './routes/index'
+import { Route as SIndexImport } from './routes/s/index'
 import { Route as SLayoutImport } from './routes/s/_layout'
 import { Route as SLayoutSplatImport } from './routes/s/_layout/$'
 
@@ -31,6 +32,11 @@ const SRoute = SImport.update({
 const IndexRoute = IndexImport.update({
   path: '/',
   getParentRoute: () => rootRoute,
+} as any)
+
+const SIndexRoute = SIndexImport.update({
+  path: '/',
+  getParentRoute: () => SRoute,
 } as any)
 
 const SLayoutRoute = SLayoutImport.update({
@@ -68,6 +74,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SLayoutImport
       parentRoute: typeof SRoute
     }
+    '/s/': {
+      id: '/s/'
+      path: '/'
+      fullPath: '/s/'
+      preLoaderRoute: typeof SIndexImport
+      parentRoute: typeof SImport
+    }
     '/s/_layout/$': {
       id: '/s/_layout/$'
       path: '/$'
@@ -84,6 +97,7 @@ export const routeTree = rootRoute.addChildren({
   IndexRoute,
   SRoute: SRoute.addChildren({
     SLayoutRoute: SLayoutRoute.addChildren({ SLayoutSplatRoute }),
+    SIndexRoute,
   }),
 })
 
@@ -105,7 +119,8 @@ export const routeTree = rootRoute.addChildren({
     "/s": {
       "filePath": "s",
       "children": [
-        "/s/_layout"
+        "/s/_layout",
+        "/s/"
       ]
     },
     "/s/_layout": {
@@ -114,6 +129,10 @@ export const routeTree = rootRoute.addChildren({
       "children": [
         "/s/_layout/$"
       ]
+    },
+    "/s/": {
+      "filePath": "s/index.tsx",
+      "parent": "/s"
     },
     "/s/_layout/$": {
       "filePath": "s/_layout/$.tsx",

@@ -3,8 +3,8 @@ import { TbActivityHeartbeat } from "react-icons/tb";
 import { cn } from "../../utils/cn";
 
 export interface AlgorithmBadgeProps {
-  algorithm: string;
-  reductionRatio: number;
+  algorithm?: string;
+  reductionRatio?: number;
   warning?: string;
   className?: string;
 }
@@ -48,9 +48,11 @@ export function AlgorithmBadge({
         ) : (
           <>Summarized by {algorithm}</>
         )}
-        <span className="text-slate-500 text-sm">
-          {reductionRatio.toFixed(2)}x reduction
-        </span>
+        {reductionRatio !== undefined && (
+          <span className="text-slate-500 text-sm">
+            {reductionRatio.toFixed(2)}x reduction
+          </span>
+        )}
         {warning && (
           <span className="text-slate-500 text-sm italic">{warning}</span>
         )}

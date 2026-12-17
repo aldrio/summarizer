@@ -1,13 +1,19 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import { apiFetch } from "./common";
+import { findSample } from "../samples";
+
+import { apiFetch, waitForApi } from "./common";
+
+const SUMMARIZE_TIMEOUT = 150_000;
 
 export interface SummarizationCommon {
   url: string;
   icon: string;
   title: string;
-  algorithm: string;
-  reductionRatio: number;
+  // Saved samples have none of these
+  algorithm?: string;
+  reductionRatio?: number;
+  truncated?: boolean;
 }
 
 export interface VideoSummarization extends SummarizationCommon {
@@ -17,7 +23,7 @@ export interface VideoSummarization extends SummarizationCommon {
     end: number;
     text: string;
   }[];
-  goodSubtitles: boolean;
+  goodSubtitles?: boolean;
 }
 
 export interface ArticleSummarization extends SummarizationCommon {
@@ -36,9 +42,17 @@ export function summarizeOptions(url: string) {
   const algorithm = localAlgorithm ? JSON.parse(localAlgorithm) : "llm";
   return queryOptions({
     queryKey: ["summarization", url, algorithm],
-    queryFn: () =>
-      apiFetch<SummarizeResponse>(
-        "summarize?" + new URLSearchParams({ url, algorithm }).toString()
-      ),
+    queryFn: async () => {
+      const sample = findSample(url);
+      if (sample) {
+        return sample.summary;
+      }
+
+      await waitForApi();
+      return apiFetch<SummarizeResponse>(
+        "summarize?" + new URLSearchParams({ url, algorithm }).toString(),
+        { signal: AbortSignal.timeout(SUMMARIZE_TIMEOUT) }
+      );
+    },
   });
 }

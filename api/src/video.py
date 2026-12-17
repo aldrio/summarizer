@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 from functools import lru_cache
 from difflib import SequenceMatcher
 import re
@@ -5,16 +6,56 @@ from nltk.tokenize import PunktSentenceTokenizer
 
 from .errors import PublicError
 from .summarizers.summarizer import Summarizer
-from .scraping.video import scrape_video
+from .limits import MAX_CONCURRENT_SUMMARIES, truncate_paragraphs
+from .scraping.page import default_icon
+from .scraping.video import NoSubtitlesError, scrape_video
 from .scraping.simplesrt import SimpleSrt, dedupe_yt_srt
+
+SCRAPE_TIMEOUT_SECONDS = 60
+
+# yt-dlp has no overall time limit, so it runs in a thread we can stop waiting for
+scrape_pool = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_SUMMARIES)
+
+
+def describe_video_error(error: Exception) -> PublicError:
+    """Explain to the user why a video could not be read"""
+    if isinstance(error, NoSubtitlesError):
+        return PublicError(
+            "This video has no English subtitles to summarize.", error, status=422
+        )
+    if isinstance(error, FutureTimeoutError):
+        return PublicError(
+            "The video site took too long to respond. Video sites often slow down "
+            "or block servers like ours.",
+            error,
+            status=504,
+        )
+
+    message = str(error).lower()
+    if "not a bot" in message or "429" in message or "403" in message:
+        return PublicError(
+            "The video site is blocking our server, so this video can't be "
+            "summarized right now.",
+            error,
+            status=502,
+        )
+    if "private video" in message or "unavailable" in message:
+        return PublicError("This video is private or unavailable.", error, status=422)
+    return PublicError(
+        "Couldn't read this video. Video sites often block servers like ours.",
+        error,
+        status=502,
+    )
 
 
 @lru_cache(maxsize=128)
 def summarize_video(url, summarizer: Summarizer):
     try:
-        title, url, raw_subs = scrape_video(url)
+        title, url, raw_subs = scrape_pool.submit(scrape_video, url).result(
+            timeout=SCRAPE_TIMEOUT_SECONDS
+        )
     except Exception as e:
-        raise PublicError("Failed to download the video", e)
+        raise describe_video_error(e) from e
 
     srt = SimpleSrt(raw_subs)
     subs = list(dedupe_yt_srt(srt.subs))
@@ -35,6 +76,11 @@ def summarize_video(url, summarizer: Summarizer):
 
     subs = [sub for sub in subs if sub.text != ""]
 
+    if not subs:
+        raise PublicError(
+            "This video has no English subtitles to summarize.", status=422
+        )
+
     # Determine if the subtitles are well formatted
     well_formatted = is_well_formatted(subs)
 
@@ -53,7 +99,11 @@ def summarize_video(url, summarizer: Summarizer):
             # and add a period at the end of each group
             for i in range(0, len(subs), 3):
                 group = " ".join(s.text for s in subs[i : i + 3])
-                indexed_sentences.append((group, (i, i + 3)))
+                indexed_sentences.append((group, (i, min(i + 3, len(subs)) - 1)))
+
+    # Keep the length within our limit
+    kept, truncated = truncate_paragraphs([[text for text, _ in indexed_sentences]])
+    indexed_sentences = indexed_sentences[: sum(len(p) for p in kept)]
 
     # Summarize
     summarized_sentences = summarizer.summarize_video(
@@ -110,9 +160,16 @@ def summarize_video(url, summarizer: Summarizer):
     full_content_len = sum(len(sentence) for sentence, _ in indexed_sentences)
     summarized_content_len = sum(len(sentence) for sentence in summarized_sentences)
 
+    if summarized_content_len == 0:
+        raise PublicError(
+            "There isn't enough speech in that video to summarize.", status=422
+        )
+
     return {
         "title": title,
         "url": url,
+        "icon": default_icon(url),
+        "truncated": truncated,
         "summary": sum_subs,
         "goodSubtitles": well_formatted,
         "reductionRatio": full_content_len / summarized_content_len - 1,

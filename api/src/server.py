@@ -9,13 +9,13 @@ from . import monitoring
 
 from flask import Flask, request, jsonify
 from flask_cors import CORS, cross_origin
-import re
 
 from .errors import PublicError
 from .summarizers.all import SUMMARIZERS
 from .article import summarize_article
 from .video import summarize_video
-from .scraping.page import get_icon
+from .limits import MAX_URL_LENGTH, check_client_limits, summary_slots
+from .scraping.video import is_video_url
 
 
 application = Flask(__name__)
@@ -28,7 +28,7 @@ else:
 @cross_origin()
 @application.errorhandler(PublicError)
 def public_error(error):
-    return jsonify({"error": error.message}), 500
+    return jsonify({"error": error.message}), error.status
 
 
 @cross_origin()
@@ -49,31 +49,32 @@ def errorz():
 
 @application.route("/summarize")
 def summarize():
-    url = request.args.get("url", "")
+    check_client_limits(request)
+
+    url = request.args.get("url", "").strip()
+    if not url:
+        raise PublicError("Please enter a link to summarize.", status=400)
+    if len(url) > MAX_URL_LENGTH:
+        raise PublicError("That link is too long.", status=400)
     url = "https://" + url.removeprefix("http://").removeprefix("https://")
     algorithm_key = request.args.get("algorithm", "lsa").lower()
 
     if algorithm_key not in SUMMARIZERS:
-        raise PublicError("Invalid summarization algorithm")
+        raise PublicError("Invalid summarization algorithm", status=400)
     summarizer = SUMMARIZERS[algorithm_key]
 
-    video_sites = [
-        r"^(https?\:\/\/)?(www\.youtube\.com|youtu\.?be)\/.+$",
-        r"^(https?\:\/\/)?(www\.vimeo\.com)\/.+$",
-        r"^(https?\:\/\/)?(www\.dailymotion\.com)\/.+$",
-        r"^(https?\:\/\/)?(www\.twitch\.tv)\/.+$",
-        r"^(https?\:\/\/)?(www\.ted\.com)\/talk\/.+$",
-    ]
-
-    if any(re.match(site, url) for site in video_sites):
-        data = summarize_video(url, summarizer)
-        data["type"] = "video"
-    else:
-        data = summarize_article(url, summarizer)
-        data["type"] = "article"
-
-    if "icon" not in data:
-        data.setdefault("icon", get_icon(url))
+    if not summary_slots.acquire(timeout=10):
+        raise PublicError(
+            "The server is busy. Please try again in a minute.", status=503
+        )
+    try:
+        # Copy the result, because the original stays in the cache
+        if is_video_url(url):
+            data = {**summarize_video(url, summarizer), "type": "video"}
+        else:
+            data = {**summarize_article(url, summarizer), "type": "article"}
+    finally:
+        summary_slots.release()
 
     data.setdefault("algorithm", summarizer.algorithm_name())
     data.setdefault("url", url)

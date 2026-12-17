@@ -38,7 +38,50 @@ export async function apiFetch<T>(
   try {
     response = await fetch(`${import.meta.env.VITE_API_URL}/${endpoint}`, init);
   } catch (error) {
-    throw new Error("There was an issue reaching the API");
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new Error("The server took too long. Please try again.");
+    }
+    throw new Error("Couldn't reach the server. Please try again in a minute.");
   }
   return getResponseData<T>(response);
+}
+
+// The API runs on a free Render plan that goes to sleep after 15 idle minutes
+const AWAKE_FOR = 10 * 60_000;
+const WAKE_TIMEOUT = 4 * 60_000;
+const WAKE_RETRY_DELAY = 3_000;
+
+let lastAwake: number | null = null;
+let waking: Promise<void> | null = null;
+
+async function wakeApi() {
+  const deadline = Date.now() + WAKE_TIMEOUT;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`${import.meta.env.VITE_API_URL}/healthz`, {
+        signal: AbortSignal.timeout(deadline - Date.now()),
+      });
+      if (response.ok) {
+        lastAwake = Date.now();
+        return;
+      }
+    } catch (error) {
+      // still asleep
+    }
+    await new Promise((resolve) => setTimeout(resolve, WAKE_RETRY_DELAY));
+  }
+  throw new Error("The server didn't wake up. Please try again in a minute.");
+}
+
+/**
+ * Resolves once the API answers, waking it up if it's asleep
+ */
+export function waitForApi(): Promise<void> {
+  if (lastAwake !== null && Date.now() - lastAwake < AWAKE_FOR) {
+    return Promise.resolve();
+  }
+  waking ??= wakeApi().finally(() => {
+    waking = null;
+  });
+  return waking;
 }

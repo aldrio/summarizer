@@ -23,4 +23,4 @@ COPY . .
 EXPOSE 8000
 
 ENTRYPOINT ["poetry", "run"]
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "wsgi"]
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "4", "--timeout", "120", "wsgi"]

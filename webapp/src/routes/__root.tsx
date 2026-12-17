@@ -2,9 +2,12 @@ import React, { Suspense } from "react";
 import { type QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
 
+import { NotFound } from "../components/not-found/not-found";
+
 export const Route = createRootRouteWithContext<{
   queryClient: QueryClient;
 }>()({
+  notFoundComponent: NotFound,
   component: () => (
     <>
       <Outlet />
