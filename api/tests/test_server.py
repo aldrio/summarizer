@@ -143,6 +143,12 @@ def test_video_without_punctuation(client, monkeypatch, algorithm, count):
     "warning, formats, words",
     [
         ("Sign in to confirm you’re not a bot", [], "YouTube has since blocked"),
+        (
+            "Sign in to confirm you're not a bot",
+            [{"format_id": "sb0", "vcodec": "none", "acodec": "none"}],
+            "YouTube has since blocked",
+        ),
+        ("YouTube is requiring a captcha challenge", [], "YouTube has since blocked"),
         ("Something odd", [], "Couldn't read this video"),
         ("", [{"format_id": "1"}], "no English subtitles"),
     ],

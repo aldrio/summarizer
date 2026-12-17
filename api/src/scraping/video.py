@@ -53,6 +53,16 @@ class WarningCollector:
         self.warnings.append(message)
 
 
+def is_playable(video_format: dict) -> bool:
+    """
+    Whether a format has picture or sound. YouTube's preview thumbnails are
+    listed as formats too, even when it refuses to show us the video.
+    """
+    return not (
+        video_format.get("vcodec") == "none" and video_format.get("acodec") == "none"
+    )
+
+
 def is_on_hosts(url: str, hosts: set[str]) -> bool:
     try:
         parts = urlsplit(url)
@@ -139,7 +149,7 @@ def download_captions(url) -> tuple[str, str, str]:
                 break
         else:
             # A video we can really see always has formats, even without subtitles
-            if not info.get("formats"):
+            if not any(is_playable(f) for f in info.get("formats") or []):
                 raise NoVideoError("; ".join(log.warnings) or "no video data")
             raise NoSubtitlesError("no English subtitles")
 
