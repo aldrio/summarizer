@@ -1,10 +1,15 @@
 from functools import lru_cache
+import json
 import os
+from pathlib import Path
 import re
 import tempfile
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from yt_dlp import YoutubeDL
+
+# Captions for the home page samples, written by save_captions.py
+SAVED_CAPTIONS = Path(__file__).parents[2] / "saved_captions"
 
 # The only hosts yt-dlp is used for. Everything else goes through safe_fetch.
 YOUTUBE_HOSTS = {"youtube.com", "m.youtube.com", "youtu.be"}
@@ -25,6 +30,29 @@ class NoSubtitlesError(Exception):
     """The video has no English subtitles"""
 
 
+class NoVideoError(Exception):
+    """The site gave us nothing, and this is what yt-dlp said about it"""
+
+
+class WarningCollector:
+    """
+    Keeps yt-dlp's warnings. Because we ignore missing video files, yt-dlp only
+    warns when a site turns us away, instead of failing.
+    """
+
+    def __init__(self):
+        self.warnings: list[str] = []
+
+    def debug(self, message):
+        pass
+
+    def warning(self, message):
+        self.warnings.append(message)
+
+    def error(self, message):
+        self.warnings.append(message)
+
+
 def is_on_hosts(url: str, hosts: set[str]) -> bool:
     try:
         parts = urlsplit(url)
@@ -42,13 +70,39 @@ def is_youtube_url(url: str) -> bool:
     return is_on_hosts(url, YOUTUBE_HOSTS)
 
 
+def youtube_id(url: str) -> str | None:
+    """The video's ID, or None if this isn't a link to a YouTube video"""
+    if not is_youtube_url(url):
+        return None
+    parts = urlsplit(url)
+    if parts.hostname.endswith("youtu.be"):
+        video_id = parts.path.strip("/")
+    else:
+        video_id = parse_qs(parts.query).get("v", [""])[0]
+    return video_id if re.fullmatch(r"[\w-]{11}", video_id) else None
+
+
 @lru_cache(maxsize=128)
 def scrape_video(url) -> tuple[str, str, str]:
+    """
+    Returns the title, the video's address, and the subtitles as SRT.
+    Uses saved captions if we have them, because YouTube often blocks our server.
+    """
+    video_id = youtube_id(url)
+    path = SAVED_CAPTIONS / f"{video_id}.json"
+    if video_id and path.exists():
+        saved = json.loads(path.read_text(encoding="utf8"))
+        return saved["title"], saved["url"], saved["captions"]
+    return download_captions(url)
+
+
+def download_captions(url) -> tuple[str, str, str]:
     """
     Fetches video subtitles and title from a given URL.
     Returns the title, the video's address, and the subtitles as SRT.
     """
 
+    log = WarningCollector()
     with tempfile.TemporaryDirectory() as directory:
         options = {
             "skip_download": True,
@@ -64,6 +118,7 @@ def scrape_video(url) -> tuple[str, str, str]:
             "playlist_items": "1",
             "cachedir": False,
             "quiet": True,
+            "logger": log,
             "noprogress": True,
             # Fail quickly instead of retrying a site that says no
             "socket_timeout": 10,
@@ -83,6 +138,9 @@ def scrape_video(url) -> tuple[str, str, str]:
                     raw_subs = file.read()
                 break
         else:
+            # A video we can really see always has formats, even without subtitles
+            if not info.get("formats"):
+                raise NoVideoError("; ".join(log.warnings) or "no video data")
             raise NoSubtitlesError("no English subtitles")
 
     if extension == "vtt":

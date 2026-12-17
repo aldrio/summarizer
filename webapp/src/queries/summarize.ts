@@ -1,7 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { savedAlgorithm } from "../algorithms";
-import { findSample } from "../samples";
 
 import { apiFetch, waitForApi } from "./common";
 
@@ -11,10 +10,9 @@ export interface SummarizationCommon {
   url: string;
   icon: string;
   title: string;
-  // Saved samples have none of these
-  algorithm?: string;
-  reductionRatio?: number;
-  truncated?: boolean;
+  algorithm: string;
+  reductionRatio: number;
+  truncated: boolean;
 }
 
 export interface VideoSummarization extends SummarizationCommon {
@@ -24,7 +22,7 @@ export interface VideoSummarization extends SummarizationCommon {
     end: number;
     text: string;
   }[];
-  goodSubtitles?: boolean;
+  goodSubtitles: boolean;
 }
 
 export interface ArticleSummarization extends SummarizationCommon {
@@ -46,11 +44,6 @@ export function summarizeOptions(url: string) {
     retry: false,
     staleTime: Infinity,
     queryFn: async () => {
-      const sample = findSample(url);
-      if (sample) {
-        return sample.summary;
-      }
-
       await waitForApi();
       return apiFetch<SummarizeResponse>(
         "summarize?" + new URLSearchParams({ url, algorithm }).toString(),

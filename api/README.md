@@ -24,6 +24,16 @@ poetry run python build.py
 poetry run pytest
 ```
 
+## Saved captions
+
+YouTube often blocks our server, so the captions of the YouTube samples on the
+home page are saved in `saved_captions`. Summaries are still made live. To
+update the captions, run this on your own computer and commit the result:
+
+```properties
+uv run --no-project --with yt-dlp python save_captions.py
+```
+
 ## Limits
 
 The API is public and runs on a small server, so it has limits. They are set in

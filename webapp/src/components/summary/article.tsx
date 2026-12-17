@@ -1,6 +1,4 @@
 import { ArticleSummarization } from "../../queries/summarize";
-import { findSample } from "../../samples";
-import { SavedNote } from "../saved-note/saved-note";
 import { AlgorithmBadge } from "../algorithm-badge/algirithm-badge";
 import { SiteBadge } from "../site-badge/site-badge";
 
@@ -14,7 +12,6 @@ const TRUNCATED_WARNING =
 
 export function ArticleSummary({ summary }: ArticleSummaryProps) {
   const paragraphs = summary.summary;
-  const sample = findSample(summary.url);
   return (
     <div className="w-full max-w-xl px-4">
       <SiteBadge url={summary.url} icon={summary.icon} className="mb-4" />
@@ -25,16 +22,12 @@ export function ArticleSummary({ summary }: ArticleSummaryProps) {
           {sentences.join(" ")}
         </p>
       ))}
-      {sample ? (
-        <SavedNote note={sample.note} className="mt-6" />
-      ) : (
-        <AlgorithmBadge
-          algorithm={summary.algorithm}
-          reductionRatio={summary.reductionRatio}
-          warning={summary.truncated ? TRUNCATED_WARNING : undefined}
-          className="mt-6"
-        />
-      )}
+      <AlgorithmBadge
+        algorithm={summary.algorithm}
+        reductionRatio={summary.reductionRatio}
+        warning={summary.truncated ? TRUNCATED_WARNING : undefined}
+        className="mt-6"
+      />
     </div>
   );
 }
