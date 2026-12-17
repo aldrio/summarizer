@@ -112,8 +112,7 @@ function YoutubeBlockedNotice({ message }: { message: string }) {
       <h1 className="text-2xl font-bold">YouTube summaries are unavailable</h1>
       <p className="text-slate-600 max-w-md">{message}</p>
       <p className="text-slate-600 max-w-md">
-        You can still summarize articles, or open the saved samples on the home
-        page.
+        You can still summarize articles, or try the samples on the home page.
       </p>
       <Link
         to="/"

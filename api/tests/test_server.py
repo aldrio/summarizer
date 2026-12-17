@@ -1,10 +1,12 @@
+import json
 from unittest.mock import Mock
 
 import pytest
 
 from src import article, limits, server, video
 from src.scraping.safe_fetch import BadStatusError, FetchTimeoutError
-from src.scraping.video import NoSubtitlesError, is_video_url, vtt_to_srt
+from src.scraping import video as video_scraper
+from src.scraping.video import NoSubtitlesError, is_video_url, vtt_to_srt, youtube_id
 
 PAGE = (
     "<html><head><title>Cats &amp; dogs</title>"
@@ -137,9 +139,69 @@ def test_video_without_punctuation(client, monkeypatch, algorithm, count):
     assert response.json["summary"][0]["text"].startswith("we talk")
 
 
+@pytest.mark.parametrize(
+    "warning, formats, words",
+    [
+        ("Sign in to confirm you’re not a bot", [], "YouTube has since blocked"),
+        ("Something odd", [], "Couldn't read this video"),
+        ("", [{"format_id": "1"}], "no English subtitles"),
+    ],
+)
+def test_youtube_refusal_is_not_called_missing_subtitles(
+    client, monkeypatch, warning, formats, words
+):
+    class FakeYoutubeDL:
+        def __init__(self, options):
+            self.log = options["logger"]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def extract_info(self, url, download):
+            self.log.warning(warning)
+            return {"title": "Talk", "formats": formats}
+
+    video_scraper.scrape_video.cache_clear()
+    monkeypatch.setattr(video_scraper, "YoutubeDL", FakeYoutubeDL)
+    response = summarize(client, "www.youtube.com/watch?v=refused")
+    assert words in response.json["error"]
+
+
 def test_is_video_url():
     assert is_video_url("https://www.youtube.com/watch?v=a")
     assert is_video_url("https://youtu.be/a")
     assert not is_video_url("https://youtube/a")
     assert not is_video_url("https://youtube.com.evil.example/a")
     assert not is_video_url("https://example.com/youtube.com/a")
+
+
+def test_saved_captions_are_summarized_live(client, monkeypatch, tmp_path):
+    captions = "".join(
+        f"{i}\n00:00:{i:02d},000 --> 00:00:{i:02d},900\nWe talk about subject {i}.\n\n"
+        for i in range(20)
+    )
+    (tmp_path / "abcdefghijk.json").write_text(
+        json.dumps({"title": "Talk", "url": "https://youtu.be/x", "captions": captions})
+    )
+    monkeypatch.setattr(video_scraper, "SAVED_CAPTIONS", tmp_path)
+    monkeypatch.setattr(
+        video_scraper, "download_captions", Mock(side_effect=AssertionError)
+    )
+    video_scraper.scrape_video.cache_clear()
+    for algorithm, name in (("lsa", "LSA"), ("tf_idf", "TF-IDF")):
+        data = summarize(client, "youtu.be/abcdefghijk", algorithm).json
+        assert data["title"] == "Talk"
+        assert data["algorithm"] == name
+        assert data["summary"]
+
+
+def test_youtube_id():
+    assert (
+        youtube_id("https://www.youtube.com/watch?v=abcdefghijk&t=1") == "abcdefghijk"
+    )
+    assert youtube_id("https://youtu.be/abcdefghijk") == "abcdefghijk"
+    assert youtube_id("https://www.youtube.com/watch?v=../../etc/a") is None
+    assert youtube_id("https://example.com/watch?v=abcdefghijk") is None

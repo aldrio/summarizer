@@ -15,7 +15,12 @@ from .scraping.simplesrt import SimpleSrt, dedupe_yt_srt
 SCRAPE_TIMEOUT_SECONDS = 60
 
 # What yt-dlp's errors say when a site is turning our server away
-BLOCKED_SIGNS = ("not a bot", "http error 403", "http error 429")
+BLOCKED_SIGNS = (
+    "not a bot",
+    "isn't available, try again later",
+    "http error 403",
+    "http error 429",
+)
 
 # yt-dlp has no overall time limit, so it runs in a thread we can stop waiting for
 scrape_pool = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_SUMMARIES)
@@ -28,7 +33,7 @@ def describe_video_error(error: Exception, url: str) -> PublicError:
             "This video has no English subtitles to summarize.", error, status=422
         )
 
-    message = str(error).lower()
+    message = str(error).lower().replace("’", "'")
     if "private video" in message or "video unavailable" in message:
         return PublicError("This video is private or unavailable.", error, status=422)
 

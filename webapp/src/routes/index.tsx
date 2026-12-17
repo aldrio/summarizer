@@ -12,7 +12,10 @@ import { Logo } from "../components/logo/logo";
 import { Select } from "../components/select/select";
 import { useLocalStorage } from "../utils/use-localstorage";
 import { waitForApi } from "../queries/common";
-import { samples } from "../samples";
+
+import procrastinator from "./examples/procrastinator.jpg";
+import interpreters from "./examples/interpreters.jpg";
+import archeology from "./examples/archeology.jpg";
 
 export const Route = createFileRoute("/")({
   component: Index,
@@ -75,7 +78,7 @@ function Index() {
         </form>
         <p className="px-4 -mt-4 text-sm text-slate-500 text-center max-w-xl">
           Some sites, often including YouTube, refuse requests from servers like
-          ours, so their links may not work. The samples below always do.
+          ours, so their links may not work.
         </p>
 
         <div>
@@ -98,15 +101,24 @@ function Index() {
             <div className="border-b border-slate-300 grow"></div>
           </div>
           <div className="flex flex-col lg:flex-row gap-8 w-full">
-            {samples.map(({ thumbnail, summary }) => (
-              <ExampleThumbnail
-                key={summary.url}
-                title={summary.title}
-                image={thumbnail}
-                favicon={summary.icon}
-                url={summary.url}
-              />
-            ))}
+            <ExampleThumbnail
+              title="Inside the Mind of a Master Procrastinator | Tim Urban | TED"
+              image={procrastinator}
+              favicon="https://www.youtube.com/favicon.ico"
+              url="https://www.youtube.com/watch?v=arj7oStGLkU"
+            />
+            <ExampleThumbnail
+              title="How the UN Translates Everything in Real-Time"
+              image={interpreters}
+              favicon="https://www.youtube.com/favicon.ico"
+              url="https://www.youtube.com/watch?v=0lbFEMqO_gg"
+            />
+            <ExampleThumbnail
+              title="Papoura Hill Circular Structure: a 4,000-year-old Minoan mystery"
+              image={archeology}
+              favicon="https://en.wikipedia.org/favicon.ico"
+              url="https://en.wikipedia.org/wiki/Papoura_Hill_Circular_Structure"
+            />
           </div>
         </div>
       </div>
