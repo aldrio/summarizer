@@ -7,10 +7,8 @@ from urllib.parse import urlsplit
 from yt_dlp import YoutubeDL
 
 # The only hosts yt-dlp is used for. Everything else goes through safe_fetch.
-VIDEO_HOSTS = {
-    "youtube.com",
-    "m.youtube.com",
-    "youtu.be",
+YOUTUBE_HOSTS = {"youtube.com", "m.youtube.com", "youtu.be"}
+VIDEO_HOSTS = YOUTUBE_HOSTS | {
     "vimeo.com",
     "dailymotion.com",
     "twitch.tv",
@@ -27,13 +25,21 @@ class NoSubtitlesError(Exception):
     """The video has no English subtitles"""
 
 
-def is_video_url(url: str) -> bool:
+def is_on_hosts(url: str, hosts: set[str]) -> bool:
     try:
         parts = urlsplit(url)
         host = (parts.hostname or "").removeprefix("www.")
     except ValueError:
         return False
-    return host in VIDEO_HOSTS and len(parts.path) > 1
+    return host in hosts and len(parts.path) > 1
+
+
+def is_video_url(url: str) -> bool:
+    return is_on_hosts(url, VIDEO_HOSTS)
+
+
+def is_youtube_url(url: str) -> bool:
+    return is_on_hosts(url, YOUTUBE_HOSTS)
 
 
 @lru_cache(maxsize=128)

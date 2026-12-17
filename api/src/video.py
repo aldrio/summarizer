@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 from functools import lru_cache
 from difflib import SequenceMatcher
+import logging
 import re
 from nltk.tokenize import PunktSentenceTokenizer
 
@@ -8,7 +9,7 @@ from .errors import PublicError
 from .summarizers.summarizer import Summarizer
 from .limits import MAX_CONCURRENT_SUMMARIES, truncate_paragraphs
 from .scraping.page import default_icon
-from .scraping.video import NoSubtitlesError, scrape_video
+from .scraping.video import NoSubtitlesError, is_youtube_url, scrape_video
 from .scraping.simplesrt import SimpleSrt, dedupe_yt_srt
 
 SCRAPE_TIMEOUT_SECONDS = 60
@@ -17,30 +18,33 @@ SCRAPE_TIMEOUT_SECONDS = 60
 scrape_pool = ThreadPoolExecutor(max_workers=MAX_CONCURRENT_SUMMARIES)
 
 
-def describe_video_error(error: Exception) -> PublicError:
+def describe_video_error(error: Exception, url: str) -> PublicError:
     """Explain to the user why a video could not be read"""
     if isinstance(error, NoSubtitlesError):
         return PublicError(
             "This video has no English subtitles to summarize.", error, status=422
         )
-    if isinstance(error, FutureTimeoutError):
-        return PublicError(
-            "The video site took too long to respond. Video sites often slow down "
-            "or block servers like ours.",
-            error,
-            status=504,
-        )
 
     message = str(error).lower()
-    if "not a bot" in message or "429" in message or "403" in message:
+    if "private video" in message or "video unavailable" in message:
+        return PublicError("This video is private or unavailable.", error, status=422)
+
+    # YouTube doesn't always say that it's blocking us. Sometimes it only stalls
+    # or sends something unreadable, so every other failure counts as a block.
+    if is_youtube_url(url):
+        logging.warning("YouTube download failed: %r", error)
         return PublicError(
-            "The video site is blocking our server, so this video can't be "
-            "summarized right now.",
+            "YouTube has since blocked access from this site, so summarizing "
+            "YouTube videos no longer works.",
             error,
             status=502,
+            code="youtube_blocked",
         )
-    if "private video" in message or "unavailable" in message:
-        return PublicError("This video is private or unavailable.", error, status=422)
+
+    if isinstance(error, FutureTimeoutError):
+        return PublicError(
+            "The video site took too long to respond.", error, status=504
+        )
     return PublicError(
         "Couldn't read this video. Video sites often block servers like ours.",
         error,
@@ -55,7 +59,7 @@ def summarize_video(url, summarizer: Summarizer):
             timeout=SCRAPE_TIMEOUT_SECONDS
         )
     except Exception as e:
-        raise describe_video_error(e) from e
+        raise describe_video_error(e, url) from e
 
     srt = SimpleSrt(raw_subs)
     subs = list(dedupe_yt_srt(srt.subs))

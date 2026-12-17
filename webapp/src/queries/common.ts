@@ -1,5 +1,16 @@
 export interface PublicError {
   error: string;
+  code?: string | null;
+}
+
+/** An error the API explained */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string | null
+  ) {
+    super(message);
+  }
 }
 
 export function isPublicError(error: unknown): error is PublicError {
@@ -16,15 +27,17 @@ export function isPublicError(error: unknown): error is PublicError {
 export async function getResponseData<T>(response: Response): Promise<T> {
   if (!response.ok) {
     let errorMessage = response.statusText;
+    let code: string | null | undefined;
     try {
       const data = await response.json();
       if (isPublicError(data)) {
         errorMessage = data.error;
+        code = data.code;
       }
     } catch (error) {
       // ignore
     }
-    throw new Error(errorMessage);
+    throw new ApiError(errorMessage, code);
   }
 
   return response.json();

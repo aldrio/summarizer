@@ -28,7 +28,7 @@ else:
 @cross_origin()
 @application.errorhandler(PublicError)
 def public_error(error):
-    return jsonify({"error": error.message}), error.status
+    return jsonify({"error": error.message, "code": error.code}), error.status
 
 
 @cross_origin()

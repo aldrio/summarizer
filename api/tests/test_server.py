@@ -118,16 +118,25 @@ def test_page_without_text(client, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "error, words",
+    "site, error, words, code",
     [
-        (Exception("Sign in to confirm you're not a bot"), "blocking our server"),
-        (NoSubtitlesError(), "no English subtitles"),
+        (
+            "youtube",
+            Exception("Sign in to confirm you're not a bot"),
+            "YouTube has since blocked",
+            "youtube_blocked",
+        ),
+        ("youtube", TimeoutError(), "YouTube has since blocked", "youtube_blocked"),
+        ("youtube", NoSubtitlesError(), "no English subtitles", None),
+        ("youtube", Exception("Video unavailable"), "private or unavailable", None),
+        ("dailymotion", Exception("403"), "Couldn't read this video", None),
     ],
 )
-def test_video_errors(client, monkeypatch, error, words):
+def test_video_errors(client, monkeypatch, site, error, words, code):
     monkeypatch.setattr(video, "scrape_video", Mock(side_effect=error))
-    response = summarize(client, "www.youtube.com/watch?v=abc")
+    response = summarize(client, f"www.{site}.com/watch?v=abc")
     assert words in response.json["error"]
+    assert response.json["code"] == code
 
 
 @pytest.mark.parametrize("count", [1, 4, 30])

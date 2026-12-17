@@ -8,10 +8,15 @@ import {
 } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { HashLoader } from "react-spinners";
-import { TbArrowLeft, TbExclamationCircle, TbRefresh } from "react-icons/tb";
+import {
+  TbArrowLeft,
+  TbBrandYoutube,
+  TbExclamationCircle,
+  TbRefresh,
+} from "react-icons/tb";
 
 import { summarizeOptions } from "../../../queries/summarize";
-import { waitForApi } from "../../../queries/common";
+import { ApiError, waitForApi } from "../../../queries/common";
 import { isValidUrl, normalizeUrl } from "../../../utils/normalize";
 import { ArticleSummary } from "../../../components/summary/article";
 import { VideoSummary } from "../../../components/summary/video";
@@ -70,6 +75,10 @@ function SummarizedRoute() {
 function SummarizedRouteError({ error }: { error: Error }) {
   const router = useRouter();
 
+  if (error instanceof ApiError && error.code === "youtube_blocked") {
+    return <YoutubeBlockedNotice message={error.message} />;
+  }
+
   return (
     <div className="flex flex-col items-center gap-4 pt-16 px-4 text-center">
       <TbExclamationCircle className="text-red-500 text-4xl" />
@@ -92,6 +101,27 @@ function SummarizedRouteError({ error }: { error: Error }) {
           <span>Try another</span>
         </Link>
       </div>
+    </div>
+  );
+}
+
+function YoutubeBlockedNotice({ message }: { message: string }) {
+  return (
+    <div className="flex flex-col items-center gap-4 pt-16 px-4 text-center">
+      <TbBrandYoutube className="text-slate-400 text-5xl" />
+      <h1 className="text-2xl font-bold">YouTube summaries are unavailable</h1>
+      <p className="text-slate-600 max-w-md">{message}</p>
+      <p className="text-slate-600 max-w-md">
+        You can still summarize articles, or open the saved samples on the home
+        page.
+      </p>
+      <Link
+        to="/"
+        className="my-12 p-2 px-4 font-medium rounded-md shadow-md bg-primary-700 hover:bg-primary-800 active:bg-primary-900 text-white flex flex-row items-center gap-2"
+      >
+        <TbArrowLeft />
+        <span>Go to the home page</span>
+      </Link>
     </div>
   );
 }
